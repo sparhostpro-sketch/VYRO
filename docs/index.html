@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VYRO | لوحة الإدارة</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<style>
+:root{--bg:#f7f6fd;--card:#fff;--ink:#17132e;--mute:#6b6788;--line:#e4e1f3;--pri:#6c3bff;--pri2:#2f7bff;--bad:#d7263d;--ok:#16a34a}
+@media (prefers-color-scheme:dark){:root{--bg:#0e0b1f;--card:#17132e;--ink:#f3f1ff;--mute:#a8a3cc;--line:#2c2652}}
+*{box-sizing:border-box}
+body{margin:0;font-family:Cairo,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:12px;padding:12px 18px;background:linear-gradient(90deg,var(--pri),var(--pri2));color:#fff;position:sticky;top:0;z-index:5}
+header b{font-size:22px;font-weight:800;letter-spacing:1px}
+header span{margin-inline-start:auto;font-size:13px;opacity:.9}
+nav{display:flex;gap:6px;overflow-x:auto;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line)}
+nav button{white-space:nowrap;border:0;background:transparent;color:var(--mute);font:inherit;padding:8px 14px;border-radius:10px;cursor:pointer}
+nav button.on{background:var(--pri);color:#fff}
+nav button:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--pri2);outline-offset:2px}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.stat b{display:block;font-size:28px;font-weight:800}
+.stat small{color:var(--mute)}
+table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{padding:10px 12px;text-align:start;border-bottom:1px solid var(--line);font-size:14px;vertical-align:middle}
+th{color:var(--mute);font-weight:600}
+.scroll{overflow-x:auto}
+button.b{border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-size:13px;padding:5px 10px;border-radius:8px;cursor:pointer;margin:1px}
+button.b.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+button.b.bad{background:var(--bad);color:#fff;border-color:var(--bad)}
+input,select,textarea{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}
+.tag{display:inline-block;padding:2px 8px;border-radius:99px;font-size:12px;background:var(--line)}
+.tag.ok{background:#d9f7e4;color:#0b6b2f}.tag.bad{background:#fde0e4;color:#9b1c2e}
+.login{max-width:380px;margin:60px auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:24px;display:flex;flex-direction:column;gap:10px}
+#msg{position:fixed;bottom:16px;inset-inline:16px;max-width:420px;margin-inline:auto;background:var(--ink);color:var(--bg);padding:10px 14px;border-radius:10px;display:none;z-index:9}
+h2{margin:18px 0 8px}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="msg" role="status"></div>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function say(t){const m=$('#msg');m.textContent=t;m.style.display='block';clearTimeout(say.t);say.t=setTimeout(()=>m.style.display='none',3500)}
+const cfg=()=>JSON.parse(localStorage.getItem('vyro_cfg')||'null');
+let sb=null, me=null, tab='dash';
+
+function loginView(){
+  const c=cfg()||{};
+  $('#app').innerHTML=`<form class="login" id="lf">
+    <h2 style="margin:0">VYRO — دخول الإدارة</h2>
+    <input id="u" placeholder="Supabase URL" value="${esc(c.url||'')}" required>
+    <input id="k" placeholder="Supabase anon key" value="${esc(c.key||'')}" required>
+    <input id="e" type="email" placeholder="الإيميل" required>
+    <input id="p" type="password" placeholder="كلمة السر" required>
+    <button class="b pri" style="padding:10px">دخول</button></form>`;
+  $('#lf').onsubmit=async ev=>{
+    ev.preventDefault();
+    const url=$('#u').value.trim(),key=$('#k').value.trim();
+    localStorage.setItem('vyro_cfg',JSON.stringify({url,key}));
+    sb=supabase.createClient(url,key);
+    const {error}=await sb.auth.signInWithPassword({email:$('#e').value.trim(),password:$('#p').value});
+    if(error) return say(error.message);
+    await boot();
+  };
+}
+async function boot(){
+  const {data:{user}}=await sb.auth.getUser();
+  if(!user) return loginView();
+  const {data:p}=await sb.from('profiles').select('*').eq('id',user.id).single();
+  if(!p||!['admin','moderator','support'].includes(p.role)){ await sb.auth.signOut(); loginView(); return say('الحساب ده مش من فريق الإدارة'); }
+  me=p; shell();
+}
+const TABS=[['dash','الإحصائيات'],['users','المستخدمين'],['posts','المنشورات'],['lives','البث'],['topups','طلبات الشحن'],['reports','البلاغات'],['catalog','الهدايا والباقات'],['notify','الإشعارات'],['settings','الإعدادات'],['audit','سجل الإدارة']];
+function shell(){
+  $('#app').innerHTML=`<header><b>VYRO</b><span>${esc(me.username)} · ${esc(me.role)}</span><button class="b" id="out">خروج</button></header>
+  <nav>${TABS.map(([k,t])=>`<button data-t="${k}" class="${k===tab?'on':''}">${t}</button>`).join('')}</nav><main id="main"></main>`;
+  document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;shell()});
+  $('#out').onclick=async()=>{await sb.auth.signOut();loginView()};
+  VIEWS[tab]();
+}
+const main=()=>$('#main');
+const rpc=async(n,a={})=>{const {data,error}=await sb.rpc(n,a);if(error){say(error.message);throw error}return data};
+const isAdmin=()=>me.role==='admin';
+const dt=s=>s?new Date(s).toLocaleString('ar-EG'):'';
+
+const VIEWS={
+async dash(){
+  const s=await rpc('admin_stats');
+  const L={users:'المستخدمين',users_today:'جدد اليوم',posts:'منشورات',lives_now:'بث الآن',pending_topups:'شحن معلّق',open_reports:'بلاغات مفتوحة',coins_in_wallets:'عملات في المحافظ',gifts_sent:'هدايا اتبعتت'};
+  main().innerHTML=`<div class="grid">${Object.keys(L).map(k=>`<div class="stat"><b>${s[k]}</b><small>${L[k]}</small></div>`).join('')}</div>`;
+},
+async users(){
+  main().innerHTML=`<div class="row"><input id="q" placeholder="ابحث باسم المستخدم"><button class="b pri" id="go">بحث</button></div><div class="scroll" id="t"></div>`;
+  const load=async()=>{
+    const q=$('#q').value.trim().replace(/[,()*%]/g,'');
+    let r=sb.from('profiles').select('*').order('created_at',{ascending:false}).limit(50);
+    if(q) r=r.ilike('username',`%${q}%`);
+    const {data,error}=await r; if(error) return say(error.message);
+    $('#t').innerHTML=`<table><tr><th>المستخدم</th><th>الدور</th><th>الحالة</th><th></th></tr>${data.map(u=>`<tr>
+      <td><b>${esc(u.display_name)}</b><br><small>@${esc(u.username)}</small></td><td>${esc(u.role)}</td>
+      <td>${u.banned?'<span class="tag bad">محظور</span>':'<span class="tag ok">نشط</span>'} ${u.verified?'<span class="tag">موثّق</span>':''}</td>
+      <td><button class="b ${u.banned?'':'bad'}" data-a="ban" data-id="${u.id}">${u.banned?'فك الحظر':'حظر'}</button>
+      <button class="b" data-a="ver" data-id="${u.id}">${u.verified?'إلغاء التوثيق':'توثيق'}</button>
+      ${isAdmin()?`<button class="b" data-a="role" data-id="${u.id}">تغيير الدور</button><button class="b" data-a="coins" data-id="${u.id}">تعديل رصيد</button>`:''}</td></tr>`).join('')}</table>`;
+    document.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{
+      const u=data.find(x=>x.id===b.dataset.id);let {banned,verified,role}=u;
+      if(b.dataset.a==='ban') banned=!banned;
+      else if(b.dataset.a==='ver') verified=!verified;
+      else if(b.dataset.a==='role'){const r=prompt('الدور: user / support / moderator / admin',role);if(!r)return;role=r}
+      else {const n=parseInt(prompt('المبلغ (موجب للإضافة وسالب للخصم)'),10);const why=prompt('السبب (إجباري)');if(!n||!why)return;
+        await rpc('admin_adjust_coins',{p_user:u.id,p_amount:n,p_reason:why,p_key:crypto.randomUUID()});say('تم');return}
+      await rpc('admin_update_profile',{p_id:u.id,p_banned:banned,p_verified:verified,p_role:role});say('تم');load();
+    });
+  };
+  $('#go').onclick=load;load();
+},
+async posts(){
+  const {data,error}=await sb.from('posts').select('*,profiles(username)').order('created_at',{ascending:false}).limit(40);
+  if(error) return say(error.message);
+  main().innerHTML=`<div class="scroll"><table><tr><th>المعاينة</th><th>الناشر</th><th>الوصف</th><th>الحالة</th><th></th></tr>${data.map(p=>`<tr>
+   <td>${p.kind==='video'?`<video src="${esc(p.media_url)}" width="90" controls preload="metadata"></video>`:`<img src="${esc(p.media_url)}" width="90" alt="">`}</td>
+   <td>@${esc(p.profiles?.username)}</td><td>${esc((p.caption||'').slice(0,80))}</td>
+   <td><span class="tag ${p.status==='active'?'ok':'bad'}">${p.status==='active'?'ظاهر':'محذوف'}</span></td>
+   <td><button class="b ${p.status==='active'?'bad':''}" data-id="${p.id}" data-r="${p.status==='active'?0:1}">${p.status==='active'?'إزالة':'استرجاع'}</button></td></tr>`).join('')}</table></div>`;
+  document.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{await rpc('admin_remove_post',{p_id:b.dataset.id,p_restore:b.dataset.r==='1'});say('تم');VIEWS.posts()});
+},
+async lives(){
+  const {data,error}=await sb.from('live_rooms').select('*').order('started_at',{ascending:false}).limit(40);
+  if(error) return say(error.message);
+  main().innerHTML=`<div class="scroll"><table><tr><th>المذيع</th><th>العنوان</th><th>الحالة</th><th>مشاهدون</th><th></th></tr>${data.map(l=>`<tr>
+   <td>@${esc(l.username)}</td><td>${esc(l.title)}</td><td>${l.status==='live'?'<span class="tag ok">مباشر</span>':'<span class="tag">انتهى</span>'}</td><td>${l.viewers}</td>
+   <td>${l.status==='live'?`<button class="b bad" data-id="${l.id}">إيقاف البث</button>`:''}</td></tr>`).join('')}</table></div>`;
+  document.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{await rpc('end_live',{p_id:b.dataset.id});say('تم');VIEWS.lives()});
+},
+async topups(){
+  const {data,error}=await sb.from('topup_requests').select('*,profiles(username)').order('id',{ascending:false}).limit(60);
+  if(error) return say(error.message);
+  const can=['admin','support'].includes(me.role);
+  main().innerHTML=`<div class="scroll"><table><tr><th>المرجع</th><th>المستخدم</th><th>العملات</th><th>المبلغ</th><th>الحالة</th><th>التاريخ</th><th></th></tr>${data.map(t=>`<tr>
+   <td><b>${esc(t.reference)}</b></td><td>@${esc(t.profiles?.username)}</td><td>${t.coins}</td><td>${t.price_egp} ج.م</td>
+   <td><span class="tag ${t.status==='approved'?'ok':t.status==='rejected'?'bad':''}">${t.status}</span></td><td>${dt(t.created_at)}</td>
+   <td>${t.status==='pending'&&can?`<button class="b pri" data-id="${t.id}" data-ok="1">موافقة وشحن</button><button class="b bad" data-id="${t.id}" data-ok="0">رفض</button>`:''}</td></tr>`).join('')}</table></div>`;
+  document.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{
+    const ok=b.dataset.ok==='1';if(!confirm(ok?'تأكيد استلام الدفع وشحن الرصيد؟':'رفض الطلب؟'))return;
+    await rpc('review_topup',{p_id:Number(b.dataset.id),p_approve:ok,p_note:null});say('تم');VIEWS.topups()});
+},
+async reports(){
+  const {data,error}=await sb.from('reports').select('*').order('id',{ascending:false}).limit(60);
+  if(error) return say(error.message);
+  main().innerHTML=`<div class="scroll"><table><tr><th>#</th><th>النوع</th><th>الهدف</th><th>السبب</th><th>الحالة</th><th></th></tr>${data.map(r=>`<tr>
+   <td>${r.id}</td><td>${esc(r.target_type)}</td><td><small>${esc(r.target_id)}</small></td><td>${esc(r.reason)}</td><td>${esc(r.status)}</td>
+   <td>${r.status==='open'?`<button class="b pri" data-id="${r.id}" data-s="resolved">تم التعامل</button><button class="b" data-id="${r.id}" data-s="dismissed">تجاهل</button>`:''}</td></tr>`).join('')}</table></div>`;
+  document.querySelectorAll('[data-id]').forEach(b=>b.onclick=async()=>{await rpc('admin_resolve_report',{p_id:Number(b.dataset.id),p_status:b.dataset.s});VIEWS.reports()});
+},
+async catalog(){
+  if(!isAdmin()) return main().innerHTML='<p>للأدمن فقط.</p>';
+  const [{data:g},{data:p}]=await Promise.all([sb.from('gifts').select('*').order('price'),sb.from('coin_packages').select('*').order('coins')]);
+  main().innerHTML=`<h2>الهدايا</h2><div class="scroll"><table><tr><th>الهدية</th><th>السعر</th><th>مفعّلة</th><th></th></tr>${g.map(x=>`<tr><td>${esc(x.emoji)} ${esc(x.name)}</td><td>${x.price}</td><td>${x.active?'نعم':'لا'}</td><td><button class="b" data-g="${x.id}" data-v="${!x.active}">${x.active?'إيقاف':'تفعيل'}</button></td></tr>`).join('')}</table></div>
+  <div class="row"><input id="ge" placeholder="إيموجي" size="4"><input id="gn" placeholder="الاسم"><input id="gp" type="number" placeholder="السعر" min="1"><button class="b pri" id="ga">إضافة هدية</button></div>
+  <h2>باقات الشحن</h2><div class="scroll"><table><tr><th>الباقة</th><th>العملات</th><th>السعر ج.م</th><th>مفعّلة</th><th></th></tr>${p.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.coins}</td><td>${x.price_egp}</td><td>${x.active?'نعم':'لا'}</td><td><button class="b" data-p="${x.id}" data-v="${!x.active}">${x.active?'إيقاف':'تفعيل'}</button></td></tr>`).join('')}</table></div>
+  <div class="row"><input id="pn" placeholder="اسم الباقة"><input id="pc" type="number" placeholder="العملات" min="1"><input id="pp" type="number" placeholder="السعر" min="0" step="0.01"><button class="b pri" id="pa">إضافة باقة</button></div>`;
+  const done=async e=>{if(e.error)return say(e.error.message);say('تم');VIEWS.catalog()};
+  document.querySelectorAll('[data-g]').forEach(b=>b.onclick=async()=>done(await sb.from('gifts').update({active:b.dataset.v==='true'}).eq('id',b.dataset.g)));
+  document.querySelectorAll('[data-p]').forEach(b=>b.onclick=async()=>done(await sb.from('coin_packages').update({active:b.dataset.v==='true'}).eq('id',b.dataset.p)));
+  $('#ga').onclick=async()=>done(await sb.from('gifts').insert({emoji:$('#ge').value,name:$('#gn').value,price:+$('#gp').value}));
+  $('#pa').onclick=async()=>done(await sb.from('coin_packages').insert({name:$('#pn').value,coins:+$('#pc').value,price_egp:+$('#pp').value}));
+},
+async notify(){
+  if(!isAdmin()) return main().innerHTML='<p>للأدمن فقط.</p>';
+  main().innerHTML=`<h2>إرسال إشعار لكل المستخدمين</h2><textarea id="b" rows="3" maxlength="200" style="width:100%" placeholder="نص الإشعار"></textarea><div class="row"><button class="b pri" id="s">إرسال</button></div>`;
+  $('#s').onclick=async()=>{const t=$('#b').value.trim();if(!t||!confirm('إرسال لكل المستخدمين؟'))return;const n=await rpc('admin_broadcast',{p_body:t});say('اتبعت لـ '+n+' مستخدم');$('#b').value=''};
+},
+async settings(){
+  if(!isAdmin()) return main().innerHTML='<p>للأدمن فقط.</p>';
+  const {data}=await sb.from('app_settings').select('*');const S=Object.fromEntries(data.map(x=>[x.key,x.value]));
+  const sw=(k,t)=>`<label class="row"><input type="checkbox" data-k="${k}" ${S[k]===true?'checked':''}> ${t}</label>`;
+  main().innerHTML=`${sw('maintenance','وضع الصيانة (يقفل التطبيق على غير الإدارة)')}${sw('feature_live','تشغيل البث المباشر')}${sw('feature_gifts','تشغيل الهدايا')}${sw('feature_uploads','تشغيل النشر')}
+  <div class="row"><label>نسبة صانع المحتوى من الهدايا (0-1)</label><input id="cs" type="number" step="0.05" min="0" max="1" value="${S.creator_share??0.7}"><button class="b pri" id="scs">حفظ</button></div>
+  <div class="row" style="align-items:start"><label>تعليمات الدفع للمستخدم</label><textarea id="ti" rows="3" style="flex:1;min-width:240px">${esc(S.topup_instructions||'')}</textarea><button class="b pri" id="sti">حفظ</button></div>`;
+  document.querySelectorAll('[data-k]').forEach(c=>c.onchange=async()=>{await rpc('admin_set_setting',{p_key:c.dataset.k,p_value:c.checked});say('تم')});
+  $('#scs').onclick=async()=>{await rpc('admin_set_setting',{p_key:'creator_share',p_value:+$('#cs').value});say('تم')};
+  $('#sti').onclick=async()=>{await rpc('admin_set_setting',{p_key:'topup_instructions',p_value:$('#ti').value});say('تم')};
+},
+async audit(){
+  if(!isAdmin()) return main().innerHTML='<p>للأدمن فقط.</p>';
+  const {data,error}=await sb.from('audit_log').select('*').order('id',{ascending:false}).limit(100);
+  if(error) return say(error.message);
+  main().innerHTML=`<div class="scroll"><table><tr><th>الوقت</th><th>العملية</th><th>الهدف</th><th>تفاصيل</th></tr>${data.map(a=>`<tr><td>${dt(a.created_at)}</td><td>${esc(a.action)}</td><td><small>${esc(a.target)}</small></td><td><small>${esc(JSON.stringify(a.meta))}</small></td></tr>`).join('')}</table></div>`;
+}
+};
+(async()=>{const c=cfg();if(c){sb=supabase.createClient(c.url,c.key);const {data:{session}}=await sb.auth.getSession();if(session)return boot()}loginView()})();
+</script>
+</body>
+</html>
