@@ -61,7 +61,7 @@ fun WalletScreen(back: () -> Unit) {
                 }
                 item { Text("باقات الشحن", fontWeight = FontWeight.Bold) }
                 items(d.packs, key = { "p${it.id}" }) { p ->
-                    Card(Modifier.fillMaxWidth(), onClick = { confirm = p }) {
+                    Card(onClick = { confirm = p }, modifier = Modifier.fillMaxWidth()) {
                         Row(Modifier.padding(14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text("${p.name} — ${p.coins} 🪙")
                             Text("${p.price_egp} ج.م", color = MaterialTheme.colorScheme.primary)
