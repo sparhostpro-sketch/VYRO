@@ -72,7 +72,7 @@ fun LiveVideoView(liveId: String, host: Boolean, modifier: Modifier = Modifier) 
                 val token = resp["token"]!!.jsonPrimitive.content
                 val url = resp["url"]!!.jsonPrimitive.content
                 launch {
-                    lk.events.collect { ev ->
+                    lk.events.events.collect { ev ->
                         if (ev is RoomEvent.TrackSubscribed) {
                             val t = ev.track
                             if (t is VideoTrack) t.addRenderer(r)
