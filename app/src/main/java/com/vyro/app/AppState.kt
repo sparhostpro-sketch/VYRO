@@ -12,6 +12,8 @@ sealed interface Dest {
     data class Chat(val peerId: String, val peerName: String) : Dest
     data class Live(val room: LiveRoom, val host: Boolean) : Dest
     data class Viewer(val posts: List<Post>, val index: Int) : Dest
+    data class FollowList(val userId: String, val followers: Boolean) : Dest
+    data class Stories(val groups: List<StoryGroup>, val index: Int) : Dest
     data object Wallet : Dest
     data object Settings : Dest
     data object Notifications : Dest
@@ -25,6 +27,7 @@ object AppState {
     var giftsOn by mutableStateOf(true)
     var uploadsOn by mutableStateOf(true)
     var topupInstructions by mutableStateOf("")
+    var authError by mutableStateOf<String?>(null)
 
     val isStaff get() = me?.role in listOf("admin", "moderator", "support")
 
