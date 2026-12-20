@@ -5,6 +5,9 @@ import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -15,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -67,9 +71,10 @@ fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?) {
                                 NameWithBadge(ProfileLite(p.username, p.display_name, p.avatar_url, p.verified))
                                 Text("@${p.username}", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 if (p.bio.isNotBlank()) { Spacer(Modifier.height(6.dp)); Text(p.bio) }
+                                if (!p.website.isNullOrBlank()) Text(p.website, color = VCyan)
                                 Spacer(Modifier.height(12.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                                    Stat("منشور", d.posts.size.toLong()); Stat("متابِع", d.followers); Stat("بتابع", d.following)
+                                    Stat("منشور", d.posts.size.toLong()) {}; Stat("متابِع", d.followers) { open(Dest.FollowList(userId, true)) }; Stat("بتابع", d.following) { open(Dest.FollowList(userId, false)) }
                                 }
                                 Spacer(Modifier.height(12.dp))
                                 if (mine) {
@@ -126,7 +131,7 @@ fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?) {
 }
 
 @Composable
-private fun Stat(label: String, n: Long) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Stat(label: String, n: Long, onClick: () -> Unit) = Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(onClick = onClick)) {
     Text(n.toString(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
     Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
 }
@@ -138,6 +143,8 @@ fun EditProfileScreen(back: () -> Unit) {
     val me = AppState.me!!
     var name by remember { mutableStateOf(me.display_name) }
     var bio by remember { mutableStateOf(me.bio) }
+    var uname by remember { mutableStateOf(me.username) }
+    var site by remember { mutableStateOf(me.website.orEmpty()) }
     var priv by remember { mutableStateOf(me.is_private) }
     var dm by remember { mutableStateOf(me.dm_policy) }
     var avatar by remember { mutableStateOf<Uri?>(null) }
@@ -163,7 +170,9 @@ fun EditProfileScreen(back: () -> Unit) {
             OutlinedButton(onClick = { pickCover.launch("image/*") }) { Text(if (cover != null) "تم اختيار غلاف" else "تغيير الغلاف") }
         }
         OutlinedTextField(name, { name = it.take(40) }, Modifier.fillMaxWidth(), label = { Text("الاسم") }, singleLine = true)
+        OutlinedTextField(uname, { uname = it.lowercase() }, Modifier.fillMaxWidth(), label = { Text("اسم المستخدم") }, singleLine = true)
         OutlinedTextField(bio, { bio = it.take(150) }, Modifier.fillMaxWidth(), label = { Text("نبذة") }, minLines = 2)
+        OutlinedTextField(site, { site = it.take(100) }, Modifier.fillMaxWidth(), label = { Text("رابط (اختياري)") }, singleLine = true)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(priv, { priv = it }); Spacer(Modifier.width(10.dp)); Text("حساب خاص (منشوراتك للمتابعين فقط)")
         }
@@ -174,12 +183,13 @@ fun EditProfileScreen(back: () -> Unit) {
             }
         }
         Text("«متابعيني» = بس الناس اللي بتتابعك يقدروا يراسلوك.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button(enabled = !busy, modifier = Modifier.fillMaxWidth().height(50.dp), onClick = {
+        GradientButton("حفظ", loading = busy, modifier = Modifier.fillMaxWidth(), onClick = {
+            if (!Regex("^[a-z0-9_.]{3,24}$").matches(uname)) { toast(ctx, "اسم المستخدم 3-24 حرف إنجليزي أو أرقام أو _ ."); return@GradientButton }
             busy = true
             scope.launch {
                 try {
                     Api.patch("profiles?id=eq.${me.id}", buildJsonObject {
-                        put("display_name", name.trim()); put("bio", bio.trim()); put("is_private", priv); put("dm_policy", dm)
+                        put("display_name", name.trim()); put("username", uname); put("website", site.trim()); put("bio", bio.trim()); put("is_private", priv); put("dm_policy", dm)
                         avatar?.let { put("avatar_url", up(it)) }
                         cover?.let { put("cover_url", up(it)) }
                     })
@@ -187,6 +197,36 @@ fun EditProfileScreen(back: () -> Unit) {
                 } catch (e: Exception) { toast(ctx, apiMessage(e)) }
                 busy = false
             }
-        }) { if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp) else Text("حفظ") }
+        })
+    }
+}
+
+@Composable
+fun FollowListScreen(userId: String, followers: Boolean, open: (Dest) -> Unit, back: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
+            IconButton(onClick = back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع") }
+            Text(if (followers) "المتابِعون" else "بتابعهم", style = MaterialTheme.typography.titleLarge)
+        }
+        Load(key = "$userId$followers", block = {
+            val col = if (followers) "follower_id" else "followee_id"
+            val filter = if (followers) "followee_id" else "follower_id"
+            Api.list<FollowEntry>("follows?select=follower_id,followee_id,profiles!$col(username,display_name,avatar_url,verified)&$filter=eq.$userId&order=created_at.desc&limit=200")
+        }) { list, _ ->
+            if (list.isEmpty()) EmptyState(if (followers) "مفيش متابعين لسه" else "مش بيتابع حد لسه", Icons.Filled.People)
+            else LazyColumn {
+                items(list, key = { it.follower_id + it.followee_id }) { f ->
+                    val id = if (followers) f.follower_id else f.followee_id
+                    Row(Modifier.fillMaxWidth().clickable { open(Dest.UserProfile(id)) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(f.profiles?.avatar_url, f.profiles.name(), 46.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            NameWithBadge(f.profiles)
+                            Text("@${f.profiles?.username.orEmpty()}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
     }
 }
