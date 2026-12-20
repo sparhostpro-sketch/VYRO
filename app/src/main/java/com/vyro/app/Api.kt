@@ -4,6 +4,9 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -24,6 +27,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okio.BufferedSink
 import okio.source
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -43,6 +47,8 @@ object Api {
     private lateinit var prefs: SharedPreferences
 
     var userId: String? = null; private set
+    var signedIn by mutableStateOf(false)
+    var sessionExpired by mutableStateOf(false)
     private var accessToken: String? = null
     private var refreshToken: String? = null
     private var expiresAt = 0L
@@ -56,6 +62,13 @@ object Api {
         accessToken = prefs.getString("at", null)
         refreshToken = prefs.getString("rt", null)
         expiresAt = prefs.getLong("exp", 0)
+        signedIn = loggedIn
+    }
+
+    private fun persist() {
+        prefs.edit().putString("uid", userId).putString("at", accessToken).putString("rt", refreshToken).putLong("exp", expiresAt).apply()
+        signedIn = true
+        sessionExpired = false
     }
 
     private fun saveSession(o: JsonObject) {
@@ -63,12 +76,14 @@ object Api {
         refreshToken = o["refresh_token"]!!.jsonPrimitive.content
         expiresAt = System.currentTimeMillis() / 1000 + (o["expires_in"]?.jsonPrimitive?.long ?: 3600)
         userId = o["user"]!!.jsonObject["id"]!!.jsonPrimitive.content
-        prefs.edit().putString("uid", userId).putString("at", accessToken).putString("rt", refreshToken).putLong("exp", expiresAt).apply()
+        persist()
     }
 
-    fun clearSession() {
+    fun clearSession(expired: Boolean = false) {
         userId = null; accessToken = null; refreshToken = null; expiresAt = 0
         prefs.edit().clear().apply()
+        signedIn = false
+        sessionExpired = expired
     }
 
     @Synchronized
@@ -79,7 +94,7 @@ object Api {
             exec("POST", "/auth/v1/token?grant_type=refresh_token", body, emptyMap(), false).use { r ->
                 val t = r.body?.string().orEmpty()
                 if (r.isSuccessful) { saveSession(json.parseToJsonElement(t).jsonObject); true }
-                else { if (r.code in 400..403) clearSession(); false }
+                else { if (r.code in 400..403) clearSession(expired = true); false }
             }
         } catch (e: Exception) { false }
     }
@@ -100,12 +115,18 @@ object Api {
     suspend fun request(method: String, path: String, headers: Map<String, String> = emptyMap(), auth: Boolean = true, body: () -> RequestBody?): String =
         withContext(Dispatchers.IO) {
             if (auth && refreshToken != null && expiresAt - System.currentTimeMillis() / 1000 < 60) refreshBlocking()
-            var res = exec(method, path, body(), headers, auth)
-            if (res.code == 401 && auth && refreshBlocking()) { res.close(); res = exec(method, path, body(), headers, auth) }
-            res.use { r ->
-                val t = r.body?.string().orEmpty()
-                if (!r.isSuccessful) throw ApiError(r.code, errMsg(t))
-                t
+            try {
+                var res = exec(method, path, body(), headers, auth)
+                if (res.code == 401 && auth && refreshBlocking()) { res.close(); res = exec(method, path, body(), headers, auth) }
+                res.use { r ->
+                    val t = r.body?.string().orEmpty()
+                    NetState.onSuccess()
+                    if (!r.isSuccessful) throw ApiError(r.code, errMsg(t))
+                    t
+                }
+            } catch (e: IOException) {
+                NetState.onFailure()
+                throw ApiError(0, "network_error")
             }
         }
 
@@ -132,6 +153,42 @@ object Api {
         val t = call("POST", "/auth/v1/signup", b, auth = false)
         val o = json.parseToJsonElement(t).jsonObject
         return if (o.containsKey("access_token")) { saveSession(o); true } else false
+    }
+
+    suspend fun phoneSendOtp(phone: String) {
+        call("POST", "/auth/v1/otp", buildJsonObject { put("phone", phone); put("create_user", true) }.toString(), auth = false)
+    }
+
+    suspend fun phoneVerify(phone: String, code: String) {
+        val t = call("POST", "/auth/v1/verify", buildJsonObject { put("type", "sms"); put("phone", phone); put("token", code) }.toString(), auth = false)
+        saveSession(json.parseToJsonElement(t).jsonObject)
+    }
+
+    suspend fun recover(email: String) {
+        call("POST", "/auth/v1/recover", buildJsonObject { put("email", email) }.toString(), auth = false)
+    }
+
+    suspend fun updateUser(body: JsonObject) { call("PUT", "/auth/v1/user", body.toString()) }
+    suspend fun signOutOthers() { call("POST", "/auth/v1/logout?scope=others") }
+
+    fun oauthUrl(provider: String): String = "$base/auth/v1/authorize?provider=$provider&redirect_to=" + Uri.encode("vyro://auth-callback")
+
+    /** يكمّل تسجيل الدخول الاجتماعي من رابط vyro://auth-callback. يرجّع رسالة خطأ أو null. */
+    suspend fun completeOAuth(uri: Uri): String? {
+        val raw = uri.fragment ?: uri.query ?: return "رد تسجيل الدخول مش مفهوم"
+        val p = raw.split("&").mapNotNull {
+            val i = it.indexOf('=')
+            if (i < 0) null else Uri.decode(it.substring(0, i)) to Uri.decode(it.substring(i + 1).replace('+', ' '))
+        }.toMap()
+        p["error_description"]?.let { return it }
+        val at = p["access_token"] ?: return "مجاش توكن من المزوّد. اتأكد إن المزوّد متفعّل في Supabase"
+        val rt = p["refresh_token"] ?: return "مجاش توكن تجديد"
+        accessToken = at; refreshToken = rt
+        expiresAt = System.currentTimeMillis() / 1000 + (p["expires_in"]?.toLongOrNull() ?: 3600)
+        val t = call("GET", "/auth/v1/user")
+        userId = json.parseToJsonElement(t).jsonObject["id"]!!.jsonPrimitive.content
+        persist()
+        return null
     }
 
     suspend fun signOut() {
@@ -177,6 +234,7 @@ fun apiMessage(e: Throwable): String {
         "Invalid login" in m -> "الإيميل أو كلمة السر غلط"
         "already registered" in m -> "الإيميل ده مسجّل قبل كده"
         "Email not confirmed" in m -> "لازم تأكد الإيميل الأول"
+        "bad_year" in m -> "سنة الميلاد غلط"
         "feature_off" in m -> "الخاصية دي متوقفة حاليًا"
         "too_many_pending" in m -> "عندك 3 طلبات شحن لسه معلقة"
         "row-level security" in m || "not_allowed" in m -> "مش مسموح بالعملية دي"
