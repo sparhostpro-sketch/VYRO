@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
@@ -67,21 +68,42 @@ suspend fun loadFeed(following: Boolean): List<Post> {
 }
 
 @Composable
-fun HomeScreen(active: Boolean, open: (Dest) -> Unit) {
+fun HomeScreen(active: Boolean, open: (Dest) -> Unit, goExplore: () -> Unit) {
     var section by remember { mutableIntStateOf(1) }
-    Box(Modifier.fillMaxSize()) {
-        when (section) {
-            0 -> Load(key = "following", block = { loadFeed(true) }) { posts, _ ->
-                if (posts.isEmpty()) EmptyState("تابع ناس عشان تظهر منشوراتهم هنا") else PostPager(posts, 0, active, open)
-            }
-            1 -> Load(key = "foryou", block = { loadFeed(false) }) { posts, _ ->
-                if (posts.isEmpty()) EmptyState("لسه مفيش منشورات. كن أول واحد ينشر!") else PostPager(posts, 0, active, open)
-            }
-            else -> LiveListScreen(open)
+    var unread by remember { mutableLongStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            try { unread = Api.count("notifications?select=id&user_id=eq.${Api.userId}&read=eq.false") } catch (e: Exception) { }
+            delay(30000)
         }
-        Row(Modifier.align(Alignment.TopCenter).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("متابعة", "لك", "مباشر").forEachIndexed { i, t ->
+    }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            VyroLogo(34.dp)
+            Spacer(Modifier.width(8.dp))
+            Text("VYRO", fontWeight = FontWeight.Black, fontSize = 22.sp, modifier = Modifier.weight(1f))
+            IconButton(onClick = goExplore) { Icon(Icons.Filled.Search, "بحث") }
+            IconButton(onClick = { open(Dest.Notifications) }) {
+                BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
+                    Icon(Icons.Filled.Notifications, "الإشعارات")
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("أصدقاء ومتابعة", "اقتراحات", "مباشر").forEachIndexed { i, t ->
                 FilterChip(selected = section == i, onClick = { section = i }, label = { Text(t) })
+            }
+        }
+        if (section != 2) StoriesRow(open)
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (section) {
+                0 -> Load(key = "following", block = { loadFeed(true) }) { posts, _ ->
+                    if (posts.isEmpty()) EmptyState("تابع ناس عشان تظهر منشوراتهم هنا", Icons.Filled.People) else PostPager(posts, 0, active, open)
+                }
+                1 -> Load(key = "foryou", block = { loadFeed(false) }) { posts, _ ->
+                    if (posts.isEmpty()) EmptyState("لسه مفيش منشورات. كن أول واحد ينشر!", Icons.Filled.VideoLibrary) else PostPager(posts, 0, active, open)
+                }
+                else -> LiveListScreen(open)
             }
         }
     }
@@ -260,17 +282,34 @@ fun ActionButton(icon: ImageVector, count: Long?, tint: Color, onClick: () -> Un
 @Composable
 fun VideoPlayer(url: String, play: Boolean) {
     val ctx = LocalContext.current
+    var failed by remember(url) { mutableStateOf(false) }
+    var buffering by remember(url) { mutableStateOf(true) }
     val exo = remember(url) {
         ExoPlayer.Builder(ctx).build().apply {
             setMediaItem(MediaItem.fromUri(url)); repeatMode = Player.REPEAT_MODE_ONE; prepare()
         }
     }
-    DisposableEffect(exo) { onDispose { exo.release() } }
+    DisposableEffect(exo) {
+        val l = object : Player.Listener {
+            override fun onPlayerError(error: PlaybackException) { failed = true }
+            override fun onPlaybackStateChanged(state: Int) { buffering = state == Player.STATE_BUFFERING; if (state == Player.STATE_READY) failed = false }
+        }
+        exo.addListener(l)
+        onDispose { exo.removeListener(l); exo.release() }
+    }
     LaunchedEffect(play, exo) { exo.playWhenReady = play }
-    AndroidView(
-        factory = { c -> PlayerView(c).apply { useController = false; player = exo; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
-        modifier = Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { exo.playWhenReady = !exo.playWhenReady }
-    )
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { c -> PlayerView(c).apply { useController = false; player = exo; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
+            modifier = Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { exo.playWhenReady = !exo.playWhenReady }
+        )
+        if (buffering && !failed && play) CircularProgressIndicator(Modifier.align(Alignment.Center).size(32.dp), color = Color.White, strokeWidth = 2.dp)
+        if (failed) Box(Modifier.fillMaxSize().background(Color(0xCC000000)), Alignment.Center) {
+            StateScreen(Icons.Filled.VideocamOff, "فشل تحميل الفيديو", "اتأكد من الاتصال وجرّب تاني", "إعادة المحاولة", {
+                failed = false; buffering = true; exo.prepare(); exo.playWhenReady = play
+            })
+        }
+    }
 }
 
 @Composable
@@ -427,7 +466,7 @@ fun ReportDialog(type: String, targetId: String, dismiss: () -> Unit) {
 @Composable
 fun PostThumb(post: Post, onClick: () -> Unit) {
     Box(Modifier.aspectRatio(0.75f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick)) {
-        AsyncImage(post.media_url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        AsyncImage(post.thumb_url ?: post.media_url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (post.kind == "video") Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
         Text("♥ ${post.likes_count}", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp))
     }
