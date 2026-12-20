@@ -16,6 +16,11 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.NotificationsNone
+import androidx.compose.material.icons.filled.MailOutline
+import androidx.compose.material.icons.filled.SearchOff
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -50,8 +55,13 @@ fun InboxScreen(open: (Dest) -> Unit) {
             Text("الرسائل", style = MaterialTheme.typography.titleLarge)
             IconButton(onClick = { open(Dest.Notifications) }) { Icon(Icons.Filled.Notifications, "الإشعارات") }
         }
-        Load(key = "convos", block = { loadConvos() }) { list, reload ->
-            if (list.isEmpty()) EmptyState("مفيش محادثات. ادخل بروفايل حد وابعتله رسالة.")
+        var q by remember { mutableStateOf("") }
+        OutlinedTextField(q, { q = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), singleLine = true,
+            placeholder = { Text("ابحث في المحادثات") }, leadingIcon = { Icon(Icons.Filled.Search, null) })
+        Load(key = "convos", block = { loadConvos() }) { all, reload ->
+            val list = all.filter { q.isBlank() || it.first.username.contains(q, true) || it.first.display_name.contains(q, true) }
+            if (all.isEmpty()) EmptyState("مفيش رسائل. ادخل بروفايل حد وابعتله رسالة.", Icons.Filled.MailOutline)
+            else if (list.isEmpty()) EmptyState("مفيش نتائج للبحث", Icons.Filled.SearchOff)
             else LazyColumn {
                 items(list, key = { it.first.id }) { (p, m) ->
                     Row(Modifier.fillMaxWidth().clickable { open(Dest.Chat(p.id, p.display_name.ifBlank { p.username })) }.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -81,7 +91,7 @@ fun NotificationsScreen(back: () -> Unit) {
             try { Api.patch("notifications?user_id=eq.${Api.userId}&read=eq.false", buildJsonObject { put("read", true) }) } catch (_: Exception) {}
             l
         }) { list, _ ->
-            if (list.isEmpty()) EmptyState("مفيش إشعارات")
+            if (list.isEmpty()) EmptyState("مفيش إشعارات", Icons.Filled.NotificationsNone)
             else LazyColumn {
                 items(list, key = { it.id }) { n ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,6 +178,7 @@ fun ChatScreen(peerId: String, peerName: String, back: () -> Unit) {
                     ) {
                         if (m.image_url != null) AsyncImage(m.image_url, null, Modifier.size(200.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Crop)
                         if (m.body.isNotBlank()) Text(m.body, color = if (mineMsg) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+                        if (mineMsg) Icon(Icons.Filled.Check, "اتبعتت", tint = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.7f), modifier = Modifier.size(14.dp).align(Alignment.End))
                     }
                 }
             }
