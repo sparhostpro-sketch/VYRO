@@ -54,7 +54,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.util.UUID
 
-const val PROFILE_SEL = "profiles(username,display_name,avatar_url,verified)"
+const val PROFILE_SEL = "profiles!user_id(username,display_name,avatar_url,verified)"
 
 suspend fun loadFeed(following: Boolean): List<Post> {
     val sel = "select=*,$PROFILE_SEL&status=eq.active"
