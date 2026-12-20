@@ -45,7 +45,7 @@ fun LiveListScreen(open: (Dest) -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().padding(top = 52.dp)) {
+    Box(Modifier.fillMaxSize()) {
         val list = rooms
         when {
             list == null -> Spinner()
@@ -154,9 +154,7 @@ fun LiveRoomScreen(room: LiveRoom, host: Boolean, close: () -> Unit) {
                 }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)) { Text("إنهاء") }
                 else IconButton(onClick = close) { Icon(Icons.Filled.Close, "خروج") }
             }
-            Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-                Text("غرفة البث: التعليقات والهدايا والمشاهدين شغالة. نقل الصوت والصورة هيتفعّل في المرحلة 2 (LiveKit).", Modifier.padding(12.dp), style = MaterialTheme.typography.bodySmall)
-            }
+            LiveVideoView(room.id, host, Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(260.dp))
             LazyColumn(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp), state = state, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(events, key = { it.id }) { e ->
                     Row(
