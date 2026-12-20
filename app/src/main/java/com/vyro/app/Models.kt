@@ -8,11 +8,11 @@ import kotlinx.serialization.json.JsonElement
 @Serializable data class Profile(
     val id: String, val username: String, val display_name: String = "", val avatar_url: String? = null, val cover_url: String? = null,
     val bio: String = "", val verified: Boolean = false, val banned: Boolean = false, val is_private: Boolean = false,
-    val dm_policy: String = "everyone", val role: String = "user"
+    val dm_policy: String = "everyone", val role: String = "user", val website: String? = null, val birth_year: Int? = null
 )
 
 @Serializable data class Post(
-    val id: String, val user_id: String, val kind: String, val media_url: String, val caption: String = "",
+    val id: String, val user_id: String, val kind: String, val media_url: String, val thumb_url: String? = null, val caption: String = "",
     val hashtags: List<String> = emptyList(), val privacy: String = "public",
     val likes_count: Long = 0, val comments_count: Long = 0, val shares_count: Long = 0, val saves_count: Long = 0, val views_count: Long = 0,
     val created_at: String = "", val profiles: ProfileLite? = null
@@ -37,3 +37,7 @@ import kotlinx.serialization.json.JsonElement
 fun ProfileLite?.name(): String = this?.display_name?.ifBlank { this.username } ?: "مستخدم"
 
 @Serializable data class SavedRow(val posts: Post? = null)
+
+@Serializable data class Story(val id: String, val user_id: String, val kind: String, val media_url: String, val created_at: String = "", val profiles: ProfileLite? = null)
+data class StoryGroup(val userId: String, val user: ProfileLite?, val items: List<Story>)
+@Serializable data class FollowEntry(val follower_id: String = "", val followee_id: String = "", val profiles: ProfileLite? = null)
