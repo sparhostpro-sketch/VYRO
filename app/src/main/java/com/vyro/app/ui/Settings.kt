@@ -12,12 +12,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.vyro.app.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.File
 
 @Composable
@@ -34,6 +37,10 @@ fun SettingsScreen(open: (Dest) -> Unit, back: () -> Unit, onLogout: () -> Unit)
     val scope = rememberCoroutineScope()
     var deleteDialog by remember { mutableStateOf(false) }
     var confirmText by remember { mutableStateOf("") }
+    var passDialog by remember { mutableStateOf(false) }
+    var newPass by remember { mutableStateOf("") }
+    var emailDialog by remember { mutableStateOf(false) }
+    var newEmail by remember { mutableStateOf("") }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(8.dp)) {
@@ -43,6 +50,11 @@ fun SettingsScreen(open: (Dest) -> Unit, back: () -> Unit, onLogout: () -> Unit)
         Item("تعديل البروفايل والخصوصية", "الاسم، الصورة، الحساب الخاص، مين يراسلك") { open(Dest.EditProfile) }
         Item("المحفظة", "الرصيد وطلبات الشحن والسجل") { open(Dest.Wallet) }
         Item("الإشعارات") { open(Dest.Notifications) }
+        Item("تغيير كلمة السر") { passDialog = true }
+        Item("تغيير الإيميل", "هيوصلك رابط تأكيد") { emailDialog = true }
+        Item("تسجيل الخروج من باقي الأجهزة", "يفضل جهازك ده بس مسجّل") {
+            scope.launch { try { Api.signOutOthers(); toast(ctx, "تم") } catch (e: Exception) { toast(ctx, apiMessage(e)) } }
+        }
         Item("تصدير بياناتي", "ملف JSON فيه بياناتك") {
             scope.launch {
                 try {
@@ -61,6 +73,35 @@ fun SettingsScreen(open: (Dest) -> Unit, back: () -> Unit, onLogout: () -> Unit)
         Item("حذف الحساب نهائيًا", "بيتمسح حسابك ومنشوراتك ورسايلك") { deleteDialog = true }
     }
 
+    if (passDialog) AlertDialog(
+        onDismissRequest = { passDialog = false },
+        title = { Text("كلمة سر جديدة") },
+        text = { OutlinedTextField(newPass, { newPass = it }, label = { Text("6 حروف على الأقل") }, singleLine = true, visualTransformation = PasswordVisualTransformation()) },
+        confirmButton = {
+            TextButton(enabled = newPass.length >= 6, onClick = {
+                passDialog = false
+                scope.launch {
+                    try { Api.updateUser(buildJsonObject { put("password", newPass) }); toast(ctx, "اتغيّرت") } catch (e: Exception) { toast(ctx, apiMessage(e)) }
+                    newPass = ""
+                }
+            }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = { passDialog = false }) { Text("إلغاء") } }
+    )
+    if (emailDialog) AlertDialog(
+        onDismissRequest = { emailDialog = false },
+        title = { Text("إيميل جديد") },
+        text = { OutlinedTextField(newEmail, { newEmail = it }, label = { Text("الإيميل") }, singleLine = true) },
+        confirmButton = {
+            TextButton(enabled = newEmail.contains("@"), onClick = {
+                emailDialog = false
+                scope.launch {
+                    try { Api.updateUser(buildJsonObject { put("email", newEmail.trim()) }); toast(ctx, "اتبعت رابط التأكيد") } catch (e: Exception) { toast(ctx, apiMessage(e)) }
+                }
+            }) { Text("حفظ") }
+        },
+        dismissButton = { TextButton(onClick = { emailDialog = false }) { Text("إلغاء") } }
+    )
     if (deleteDialog) AlertDialog(
         onDismissRequest = { deleteDialog = false },
         title = { Text("حذف الحساب") },
