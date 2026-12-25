@@ -41,3 +41,24 @@ fun ProfileLite?.name(): String = this?.display_name?.ifBlank { this.username } 
 @Serializable data class Story(val id: String, val user_id: String, val kind: String, val media_url: String, val created_at: String = "", val profiles: ProfileLite? = null)
 data class StoryGroup(val userId: String, val user: ProfileLite?, val items: List<Story>)
 @Serializable data class FollowEntry(val follower_id: String = "", val followee_id: String = "", val profiles: ProfileLite? = null)
+
+@Serializable data class PrefsDto(
+    val accent: String = "#8B3DFF", val bg_style: String = "gradient", val layout: String = "grid",
+    val cover_kind: String = "image", val cover_media_url: String? = null,
+    val show_online: Boolean = true, val show_last_seen: Boolean = true, val show_pins: Boolean = true,
+    val show_gallery: Boolean = true, val show_level: Boolean = true, val show_achievements: Boolean = true
+)
+@Serializable data class LevelDto(val xp: Long = 0, val level: Int = 1, val level_start: Long = 0, val next_xp: Long = 100)
+@Serializable data class AchDto(val id: String = "", val title: String = "", val description: String = "", val icon: String = "🏅")
+@Serializable data class Extras(
+    val prefs: PrefsDto = PrefsDto(), val level: LevelDto? = null, val achievements: List<AchDto>? = null,
+    val pins: List<String>? = null, val gallery_count: Int = 0, val online: Boolean = false,
+    val last_seen: String? = null, val blocked: Boolean = false
+)
+@Serializable data class GalleryPhoto(val id: String, val user_id: String, val url: String, val caption: String = "", val created_at: String = "")
+@Serializable data class TopPost(val id: String = "", val caption: String = "", val views: Long = 0, val likes: Long = 0)
+@Serializable data class CreatorStats(
+    val posts: Long = 0, val views: Long = 0, val likes: Long = 0, val comments: Long = 0, val shares: Long = 0, val saves: Long = 0,
+    val posts_7d: Long = 0, val followers: Long = 0, val following: Long = 0, val followers_7d: Long = 0, val gifts_received: Long = 0,
+    val top_posts: List<TopPost> = emptyList(), val engagement_rate: Double = 0.0
+)
