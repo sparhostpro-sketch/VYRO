@@ -106,6 +106,13 @@ fun Shell(onLogout: () -> Unit) {
     val back: () -> Unit = { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     BackHandler(enabled = stack.isNotEmpty() || tab != 0) { if (stack.isNotEmpty()) back() else tab = 0 }
 
+    LaunchedEffect(Unit) {
+        while (true) {
+            try { Api.rpc("touch_presence") } catch (e: Exception) { }
+            delay(60000)
+        }
+    }
+
     val net = NetState.net
     val pending = Outbox.items.size
     LaunchedEffect(net, pending) {
