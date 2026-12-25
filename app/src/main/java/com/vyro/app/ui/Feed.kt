@@ -1,4 +1,4 @@
-@file:OptIn(androidx.media3.common.util.UnstableApi::class, ExperimentalMaterial3Api::class)
+@file:OptIn(androidx.media3.common.util.UnstableApi::class, ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 
 package com.vyro.app.ui
 
@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -464,8 +465,11 @@ fun ReportDialog(type: String, targetId: String, dismiss: () -> Unit) {
 }
 
 @Composable
-fun PostThumb(post: Post, onClick: () -> Unit) {
-    Box(Modifier.aspectRatio(0.75f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick)) {
+fun PostThumb(post: Post, ratio: Float = 0.75f, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
+    Box(
+        Modifier.aspectRatio(ratio).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
+            .combinedClickable(onClick = onClick, onLongClick = onLong)
+    ) {
         AsyncImage(post.thumb_url ?: post.media_url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (post.kind == "video") Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(4.dp))
         Text("♥ ${post.likes_count}", color = Color.White, fontSize = 11.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp))
