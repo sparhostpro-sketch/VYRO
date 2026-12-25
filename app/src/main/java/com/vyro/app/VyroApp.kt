@@ -3,7 +3,10 @@ package com.vyro.app
 import android.app.Application
 import coil.Coil
 import coil.ImageLoader
+import coil.decode.GifDecoder
+import coil.decode.ImageDecoderDecoder
 import coil.decode.VideoFrameDecoder
+import android.os.Build
 
 class VyroApp : Application() {
     override fun onCreate() {
@@ -13,7 +16,10 @@ class VyroApp : Application() {
         Outbox.init(this)
         Coil.setImageLoader(
             ImageLoader.Builder(this)
-                .components { add(VideoFrameDecoder.Factory()) }
+                .components {
+                    add(VideoFrameDecoder.Factory())
+                    if (Build.VERSION.SDK_INT >= 28) add(ImageDecoderDecoder.Factory()) else add(GifDecoder.Factory())
+                }
                 .crossfade(true)
                 .build()
         )
