@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -69,43 +70,45 @@ suspend fun loadFeed(following: Boolean): List<Post> {
 }
 
 @Composable
-fun HomeScreen(active: Boolean, open: (Dest) -> Unit, goExplore: () -> Unit) {
-    var section by remember { mutableIntStateOf(1) }
-    var unread by remember { mutableLongStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            try { unread = Api.count("notifications?select=id&user_id=eq.${Api.userId}&read=eq.false") } catch (e: Exception) { }
-            delay(30000)
-        }
-    }
-    Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            VyroLogo(34.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("VYRO", fontWeight = FontWeight.Black, fontSize = 22.sp, modifier = Modifier.weight(1f))
-            IconButton(onClick = goExplore) { Icon(Icons.Filled.Search, "بحث") }
-            IconButton(onClick = { open(Dest.Notifications) }) {
-                BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
-                    Icon(Icons.Filled.Notifications, "الإشعارات")
+fun HomeScreen(
+    active: Boolean, open: (Dest) -> Unit, goExplore: () -> Unit, openDrawer: () -> Unit,
+    section: Int, onSection: (Int) -> Unit
+) {
+    val onVideo = section == 1
+    val fg = if (onVideo) Color.White else MaterialTheme.colorScheme.onBackground
+    val mute = if (onVideo) Color(0xB3FFFFFF) else MaterialTheme.colorScheme.onSurfaceVariant
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().padding(top = if (onVideo) 0.dp else 52.dp)) {
+            if (section == 0) StoriesRow(open)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (section) {
+                    0 -> Load(key = "following", block = { loadFeed(true) }) { posts, _ ->
+                        if (posts.isEmpty()) EmptyState("تابع ناس عشان تظهر منشوراتهم هنا", Icons.Filled.People) else PostPager(posts, 0, active, open)
+                    }
+                    1 -> Load(key = "foryou", block = { loadFeed(false) }) { posts, _ ->
+                        if (posts.isEmpty()) EmptyState("لسه مفيش منشورات. كن أول واحد ينشر!", Icons.Filled.VideoLibrary) else PostPager(posts, 0, active, open)
+                    }
+                    else -> LiveListScreen(open)
                 }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("أصدقاء ومتابعة", "اقتراحات", "مباشر").forEachIndexed { i, t ->
-                FilterChip(selected = section == i, onClick = { section = i }, label = { Text(t) })
-            }
-        }
-        if (section != 2) StoriesRow(open)
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (section) {
-                0 -> Load(key = "following", block = { loadFeed(true) }) { posts, _ ->
-                    if (posts.isEmpty()) EmptyState("تابع ناس عشان تظهر منشوراتهم هنا", Icons.Filled.People) else PostPager(posts, 0, active, open)
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .background(if (onVideo) Brush.verticalGradient(listOf(Color(0xAA000000), Color.Transparent)) else SolidColor(Color.Transparent))
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = openDrawer, Modifier.size(42.dp)) { Icon(Icons.Filled.Menu, "القائمة", tint = fg) }
+            VyroLogo(26.dp)
+            Spacer(Modifier.weight(1f))
+            listOf("متابعة", "مقترحات", "مباشر").forEachIndexed { i, t ->
+                Column(Modifier.clickable { onSection(i) }.padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(t, color = if (section == i) fg else mute, fontWeight = if (section == i) FontWeight.Bold else FontWeight.Normal, fontSize = 15.sp)
+                    Box(Modifier.padding(top = 3.dp).size(width = 18.dp, height = 2.dp).background(if (section == i) fg else Color.Transparent))
                 }
-                1 -> Load(key = "foryou", block = { loadFeed(false) }) { posts, _ ->
-                    if (posts.isEmpty()) EmptyState("لسه مفيش منشورات. كن أول واحد ينشر!", Icons.Filled.VideoLibrary) else PostPager(posts, 0, active, open)
-                }
-                else -> LiveListScreen(open)
             }
+            Spacer(Modifier.weight(1f))
+            IconButton(onClick = goExplore, Modifier.size(42.dp)) { Icon(Icons.Filled.Search, "بحث", tint = fg) }
         }
     }
 }
