@@ -4,19 +4,20 @@ import android.net.Uri
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +26,16 @@ import coil.compose.AsyncImage
 import com.vyro.app.*
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+@Composable
+private fun CreateCard(icon: ImageVector, title: String, sub: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    GlassCard(modifier.clickable(onClick = onClick)) {
+        Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(BrandBrush), Alignment.Center) { Icon(icon, null, tint = androidx.compose.ui.graphics.Color.White) }
+        Spacer(Modifier.height(10.dp))
+        Text(title, fontWeight = FontWeight.Bold)
+        Text(sub, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+    }
+}
 
 @Composable
 fun CreateScreen(onDone: () -> Unit) {
@@ -36,6 +47,7 @@ fun CreateScreen(onDone: () -> Unit) {
     var privacy by remember { mutableStateOf("public") }
     var busy by remember { mutableStateOf(false) }
     var drafts by remember { mutableStateOf(Drafts.list(ctx)) }
+    val story = rememberStoryPicker { onDone() }
 
     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
@@ -54,18 +66,22 @@ fun CreateScreen(onDone: () -> Unit) {
     if (s != null) { StudioScreen(s, { studio = null; drafts = Drafts.list(ctx) }, { studio = null; onDone() }); return }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("إنشاء", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GradientButton("فيديو (استوديو)", { pickVideo.launch(arrayOf("video/*")) }, Modifier.weight(1f))
-            GhostButton("صورة", { pickImage.launch(arrayOf("image/*")) }, Modifier.weight(1f))
+        Text("إنشاء", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CreateCard(Icons.Filled.Videocam, "إنشاء فيديو", "اختار فيديو وعدّله وانشره", Modifier.weight(1f)) { pickVideo.launch(arrayOf("video/*")) }
+            CreateCard(Icons.Filled.PhotoCamera, "نشر صورة", "صورة بوصف وهاشتاجات", Modifier.weight(1f)) { pickImage.launch(arrayOf("image/*")) }
         }
-        Text("القصص بتتنشر من الرئيسية: دوس «قصتك».", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            CreateCard(Icons.Filled.AutoStories, "إنشاء قصة", if (story.uploading) "جاري الرفع..." else "صورة أو فيديو لمدة 24 ساعة", Modifier.weight(1f)) { if (!story.uploading) story.launch() }
+            CreateCard(Icons.Filled.ContentCut, "استوديو المونتاج", "قص ودمج ونصوص وموسيقى", Modifier.weight(1f)) { studio = StudioState() }
+        }
 
         imageUri?.let { u ->
             AsyncImage(u, null, Modifier.fillMaxWidth().height(280.dp).clip(MaterialTheme.shapes.large), contentScale = ContentScale.Crop)
             OutlinedTextField(caption, { caption = it.take(300) }, Modifier.fillMaxWidth(), label = { Text("الوصف والهاشتاجات (#مثال)") }, minLines = 3)
+            Text("الجمهور")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("public" to "عام", "friends" to "أصدقاء", "private" to "خاص").forEach { (k, t) ->
+                listOf("public" to "الكل", "friends" to "الأصدقاء", "private" to "أنا فقط").forEach { (k, t) ->
                     FilterChip(selected = privacy == k, onClick = { privacy = k }, label = { Text(t) })
                 }
             }
