@@ -220,3 +220,23 @@ fun NetBanner() {
 }
 
 fun String.shortDate(): String = take(16).replace('T', ' ')
+
+fun formatTime(iso: String): String = try {
+    val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+    val d = f.parse(iso.take(19))!!
+    val now = java.util.Calendar.getInstance()
+    val c = java.util.Calendar.getInstance().apply { time = d }
+    val same = now.get(java.util.Calendar.YEAR) == c.get(java.util.Calendar.YEAR) && now.get(java.util.Calendar.DAY_OF_YEAR) == c.get(java.util.Calendar.DAY_OF_YEAR)
+    java.text.SimpleDateFormat(if (same) "HH:mm" else "d/M", java.util.Locale.getDefault()).format(d)
+} catch (e: Exception) { iso.take(10) }
+
+@Composable
+fun AvatarWithStatus(url: String?, name: String, size: Dp, online: Boolean) {
+    Box {
+        Avatar(url, name, size)
+        if (online) Box(
+            Modifier.align(Alignment.BottomEnd).size(size / 4).clip(CircleShape).background(Color(0xFF22C55E))
+                .border(2.dp, MaterialTheme.colorScheme.background, CircleShape)
+        )
+    }
+}
