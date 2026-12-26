@@ -64,4 +64,9 @@ dependencies {
     implementation("androidx.media3:media3-effect:1.4.1")
     implementation("com.google.guava:guava:33.2.1-android")
     implementation("io.livekit:livekit-android:2.5.0")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.camera:camera-core:1.3.4")
+    implementation("androidx.camera:camera-camera2:1.3.4")
+    implementation("androidx.camera:camera-lifecycle:1.3.4")
+    implementation("androidx.camera:camera-view:1.3.4")
 }
