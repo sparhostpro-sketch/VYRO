@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
@@ -44,11 +45,12 @@ object Api {
 
     private val base = BuildConfig.SUPABASE_URL.trimEnd('/')
     private val anon = BuildConfig.SUPABASE_ANON_KEY
-    private lateinit var prefs: SharedPreferences
-
     var userId: String? = null; private set
     var signedIn by mutableStateOf(false)
     var sessionExpired by mutableStateOf(false)
+    var sessionVersion by mutableIntStateOf(0)
+    var addingAccount by mutableStateOf(false)
+    var accountNotice by mutableStateOf<String?>(null)
     private var accessToken: String? = null
     private var refreshToken: String? = null
     private var expiresAt = 0L
@@ -57,51 +59,106 @@ object Api {
     val loggedIn get() = userId != null && refreshToken != null
 
     fun init(ctx: Context) {
-        prefs = ctx.getSharedPreferences("vyro_session", Context.MODE_PRIVATE)
-        userId = prefs.getString("uid", null)
-        accessToken = prefs.getString("at", null)
-        refreshToken = prefs.getString("rt", null)
-        expiresAt = prefs.getLong("exp", 0)
-        signedIn = loggedIn
+        SessionStore.init(ctx)
+        loadActive(bump = false)
     }
 
-    private fun persist() {
-        prefs.edit().putString("uid", userId).putString("at", accessToken).putString("rt", refreshToken).putLong("exp", expiresAt).apply()
-        signedIn = true
-        sessionExpired = false
+    /** يحمّل جلسة الحساب النشط ويصفّر كل بيانات الحساب السابق (مفيش اختلاط). */
+    private fun loadActive(bump: Boolean = true) {
+        val a = SessionStore.active
+        userId = a?.userId; accessToken = a?.accessToken; refreshToken = a?.refreshToken; expiresAt = a?.expiresAt ?: 0L
+        signedIn = a != null
+        AppState.me = null
+        Outbox.switchUser(userId)
+        if (bump) sessionVersion++
+    }
+
+    private fun adopt(uid: String, at: String, rt: String, exp: Long) {
+        val existing = SessionStore.accounts.firstOrNull { it.userId == uid }
+        if (existing == null && SessionStore.accounts.size >= SessionStore.MAX) throw ApiError(0, "max_accounts")
+        SessionStore.upsert((existing ?: Account(uid, at, rt, exp)).copy(accessToken = at, refreshToken = rt, expiresAt = exp), makeActive = true)
+        addingAccount = false; sessionExpired = false
+        accountNotice = if (existing != null) "الحساب ده مضاف قبل كده، اتحدّثت جلسته" else null
+        loadActive()
     }
 
     private fun saveSession(o: JsonObject) {
-        accessToken = o["access_token"]!!.jsonPrimitive.content
-        refreshToken = o["refresh_token"]!!.jsonPrimitive.content
-        expiresAt = System.currentTimeMillis() / 1000 + (o["expires_in"]?.jsonPrimitive?.long ?: 3600)
-        userId = o["user"]!!.jsonObject["id"]!!.jsonPrimitive.content
-        persist()
+        adopt(
+            o["user"]!!.jsonObject["id"]!!.jsonPrimitive.content,
+            o["access_token"]!!.jsonPrimitive.content, o["refresh_token"]!!.jsonPrimitive.content,
+            System.currentTimeMillis() / 1000 + (o["expires_in"]?.jsonPrimitive?.long ?: 3600)
+        )
     }
 
-    fun clearSession(expired: Boolean = false) {
-        userId = null; accessToken = null; refreshToken = null; expiresAt = 0
-        prefs.edit().clear().apply()
-        signedIn = false
-        sessionExpired = expired
+    private fun updateTokens(uid: String, o: JsonObject) {
+        val at = o["access_token"]!!.jsonPrimitive.content
+        val rt = o["refresh_token"]!!.jsonPrimitive.content
+        val exp = System.currentTimeMillis() / 1000 + (o["expires_in"]?.jsonPrimitive?.long ?: 3600)
+        SessionStore.updateTokens(uid, at, rt, exp)
+        if (userId == uid) { accessToken = at; refreshToken = rt; expiresAt = exp }
+    }
+
+    /** يمسح الحساب من الجهاز بس (حسابه في قاعدة البيانات يفضل زي ما هو) ويفتح حساب تاني لو موجود. */
+    fun removeAccount(uid: String, expired: Boolean = false) {
+        val wasActive = uid == userId
+        SessionStore.remove(uid)
+        if (wasActive) {
+            sessionExpired = expired && SessionStore.accounts.isEmpty()
+            if (expired && SessionStore.accounts.isNotEmpty()) accountNotice = "انتهت جلسة حساب واتحوّلت لحساب تاني"
+            loadActive()
+        }
+    }
+
+    fun clearSession(expired: Boolean = false) { userId?.let { removeAccount(it, expired) } }
+
+    fun switchTo(uid: String) {
+        if (uid == userId || SessionStore.accounts.none { it.userId == uid }) return
+        SessionStore.setActive(uid)
+        loadActive()
+    }
+
+    /** يلغي جلسة الحساب على السيرفر (لجهازنا بس) ثم يمسحه محليًا. */
+    suspend fun signOutAccount(uid: String) {
+        val acc = SessionStore.accounts.firstOrNull { it.userId == uid }
+        if (acc != null) {
+            try {
+                withContext(Dispatchers.IO) {
+                    exec("POST", "/auth/v1/logout?scope=local", "".toRequestBody(null), emptyMap(), true, acc.accessToken).close()
+                }
+            } catch (e: Exception) { }
+        }
+        removeAccount(uid)
+    }
+
+    suspend fun signOutAll() {
+        for (a in SessionStore.accounts.toList()) {
+            try {
+                withContext(Dispatchers.IO) {
+                    exec("POST", "/auth/v1/logout?scope=local", "".toRequestBody(null), emptyMap(), true, a.accessToken).close()
+                }
+            } catch (e: Exception) { }
+        }
+        SessionStore.clear()
+        loadActive()
     }
 
     @Synchronized
     private fun refreshBlocking(): Boolean {
+        val uid = userId ?: return false
         val rt = refreshToken ?: return false
         val body = buildJsonObject { put("refresh_token", rt) }.toString().toRequestBody("application/json".toMediaType())
         return try {
             exec("POST", "/auth/v1/token?grant_type=refresh_token", body, emptyMap(), false).use { r ->
                 val t = r.body?.string().orEmpty()
-                if (r.isSuccessful) { saveSession(json.parseToJsonElement(t).jsonObject); true }
-                else { if (r.code in 400..403) clearSession(expired = true); false }
+                if (r.isSuccessful) { updateTokens(uid, json.parseToJsonElement(t).jsonObject); true }
+                else { if (r.code in 400..403) removeAccount(uid, expired = true); false }
             }
         } catch (e: Exception) { false }
     }
 
-    private fun exec(method: String, path: String, body: RequestBody?, headers: Map<String, String>, useUser: Boolean): Response {
+    private fun exec(method: String, path: String, body: RequestBody?, headers: Map<String, String>, useUser: Boolean, tokenOverride: String? = null): Response {
         val b = Request.Builder().url(base + path).header("apikey", anon)
-        b.header("Authorization", "Bearer " + (if (useUser) accessToken ?: anon else anon))
+        b.header("Authorization", "Bearer " + (tokenOverride ?: (if (useUser) accessToken ?: anon else anon)))
         headers.forEach { (k, v) -> b.header(k, v) }
         b.method(method, body)
         return http.newCall(b.build()).execute()
@@ -183,16 +240,20 @@ object Api {
         p["error_description"]?.let { return it }
         val at = p["access_token"] ?: return "مجاش توكن من المزوّد. اتأكد إن المزوّد متفعّل في Supabase"
         val rt = p["refresh_token"] ?: return "مجاش توكن تجديد"
-        accessToken = at; refreshToken = rt
-        expiresAt = System.currentTimeMillis() / 1000 + (p["expires_in"]?.toLongOrNull() ?: 3600)
-        val t = call("GET", "/auth/v1/user")
-        userId = json.parseToJsonElement(t).jsonObject["id"]!!.jsonPrimitive.content
-        persist()
+        val exp = System.currentTimeMillis() / 1000 + (p["expires_in"]?.toLongOrNull() ?: 3600)
+        val t = withContext(Dispatchers.IO) {
+            exec("GET", "/auth/v1/user", null, emptyMap(), true, at).use { r ->
+                if (!r.isSuccessful) throw ApiError(r.code, "فشل جلب بيانات الحساب")
+                r.body?.string().orEmpty()
+            }
+        }
+        val uid = json.parseToJsonElement(t).jsonObject["id"]!!.jsonPrimitive.content
+        adopt(uid, at, rt, exp)
         return null
     }
 
     suspend fun signOut() {
-        try { call("POST", "/auth/v1/logout") } catch (_: Exception) {}
+        try { call("POST", "/auth/v1/logout?scope=local") } catch (_: Exception) {}
         clearSession()
     }
 
@@ -234,6 +295,7 @@ fun apiMessage(e: Throwable): String {
         "Invalid login" in m -> "الإيميل أو كلمة السر غلط"
         "already registered" in m -> "الإيميل ده مسجّل قبل كده"
         "Email not confirmed" in m -> "لازم تأكد الإيميل الأول"
+        "max_accounts" in m -> "وصلت للحد الأقصى: 10 حسابات على الجهاز"
         "bad_year" in m -> "سنة الميلاد غلط"
         "feature_off" in m -> "الخاصية دي متوقفة حاليًا"
         "too_many_pending" in m -> "عندك 3 طلبات شحن لسه معلقة"
