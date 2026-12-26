@@ -2,7 +2,11 @@
 
 package com.vyro.app.ui
 
+import android.content.Intent
 import android.net.Uri
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.material.icons.filled.Image
 import android.webkit.MimeTypeMap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -103,14 +107,15 @@ private fun StatTile(label: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
-fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?) {
+fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?, initialTab: Int = 0) {
     val ctx = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     val me = Api.userId!!
     val mine = userId == me
     var reportOpen by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by remember { mutableIntStateOf(initialTab) }
     var pinTarget by remember { mutableStateOf<Post?>(null) }
     var achOpen by remember { mutableStateOf<AchDto?>(null) }
     var photoView by remember { mutableStateOf<GalleryPhoto?>(null) }
@@ -198,14 +203,19 @@ fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?) {
                                     }
                                 }
                                 Spacer(Modifier.height(12.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                                    Stat("منشور", d.posts.size.toLong()) {}; Stat("متابِع", d.followers) { open(Dest.FollowList(userId, true)) }; Stat("بتابع", d.following) { open(Dest.FollowList(userId, false)) }
+                                GlassCard(Modifier.fillMaxWidth()) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                        Stat("منشور", d.posts.size.toLong()) {}
+                                        Stat("متابِع", d.followers) { open(Dest.FollowList(userId, true)) }
+                                        Stat("بتابع", d.following) { open(Dest.FollowList(userId, false)) }
+                                        Stat("إعجاب", d.posts.sumOf { it.likes_count }) {}
+                                    }
                                 }
                                 Spacer(Modifier.height(12.dp))
                                 if (mine) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { open(Dest.EditProfile) }) { Text("تعديل البروفايل") }
-                                        OutlinedButton(onClick = { open(Dest.Wallet) }) { Text("المحفظة") }
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        GradientButton("تعديل الملف الشخصي", { open(Dest.EditProfile) }, Modifier.weight(1f))
+                                        GhostButton("المحفظة", { open(Dest.Wallet) }, Modifier.weight(1f))
                                     }
                                 } else {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -222,7 +232,7 @@ fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?) {
                                     }
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                val tabs = if (mine) listOf("المنشورات", "المعرض", "المحفوظات", "الإحصائيات") else listOf("المنشورات", "المعرض")
+                                val tabs = if (mine) listOf("الفيديوهات", "الصور", "المحفوظات", "الإحصائيات") else listOf("الفيديوهات", "الصور")
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(tabs.size) { i -> FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(tabs[i]) }) }
                                 }
@@ -233,7 +243,7 @@ fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?) {
 
                 when (tab) {
                     0, 2 -> {
-                        val shown = if (tab == 2) d.saved else d.pinned + d.posts.filter { it.id !in pinnedIds }
+                        val shown = if (tab == 2) d.saved else (d.pinned + d.posts.filter { it.id !in pinnedIds }).filter { it.kind == "video" || it.id in pinnedIds }
                         if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.height(160.dp)) { EmptyState("مفيش منشورات") } }
                         itemsIndexed(shown, key = { _, x -> "t${tab}_${x.id}" }) { i, x ->
                             Box {
@@ -243,16 +253,18 @@ fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?) {
                         }
                     }
                     1 -> {
+                        val imgs = d.posts.filter { it.kind == "image" }
                         if (mine) item(span = { GridItemSpan(maxLineSpan) }) {
                             GradientButton("+ إضافة صورة للمعرض", { pickPhoto.launch(arrayOf("image/*")) }, Modifier.fillMaxWidth().padding(horizontal = 16.dp), loading = uploading)
                         }
-                        if (d.gallery.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                            Box(Modifier.height(160.dp)) { EmptyState(if (mine) "المعرض فاضي" else "مفيش صور ظاهرة في المعرض") }
+                        if (imgs.isEmpty() && d.gallery.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(Modifier.height(160.dp)) { EmptyState(if (mine) "مفيش صور لسه" else "مفيش صور ظاهرة", Icons.Filled.Image) }
                         }
+                        itemsIndexed(imgs, key = { _, x -> "img_${x.id}" }) { i, x -> PostThumb(x, ratio) { open(Dest.Viewer(imgs, i)) } }
                         items(d.gallery.size, key = { "g${d.gallery[it].id}" }) { i ->
                             val g = d.gallery[i]
                             Box(
-                                Modifier.aspectRatio(if (listLayout) 1.5f else 1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                                Modifier.aspectRatio(ratio).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
                                     .combinedClickable(onClick = { photoView = g }, onLongClick = { if (mine) photoDelete = g })
                             ) { AsyncImage(g.url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
                         }
@@ -291,18 +303,31 @@ fun ProfileScreen(userId: String, open: (Dest) -> Unit, back: (() -> Unit)?) {
                 }
             }
             if (back != null) IconButton(onClick = back, Modifier.align(Alignment.TopStart).padding(6.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع", tint = Color.White) }
-            if (mine) IconButton(onClick = { open(Dest.Settings) }, Modifier.align(Alignment.TopEnd).padding(6.dp)) { Icon(Icons.Filled.Settings, "الإعدادات", tint = Color.White) }
-            else Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, null, tint = Color.White) }
+            Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "خيارات", tint = Color.White) }
                 DropdownMenu(menu, { menu = false }) {
-                    DropdownMenuItem(text = { Text("إبلاغ") }, onClick = { menu = false; reportOpen = true })
-                    DropdownMenuItem(text = { Text("حظر") }, onClick = {
+                    DropdownMenuItem(text = { Text("مشاركة الحساب") }, onClick = {
                         menu = false
-                        scope.launch {
-                            try { Api.insert("blocks", buildJsonObject { put("blocker_id", me); put("blocked_id", userId) }); toast(ctx, "تم الحظر"); back?.invoke() }
-                            catch (e: Exception) { toast(ctx, apiMessage(e)) }
-                        }
+                        val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "${p.display_name.ifBlank { p.username }} (@${p.username}) على VYRO\nvyro://user/${p.username}") }
+                        ctx.startActivity(Intent.createChooser(i, "مشاركة الحساب"))
                     })
+                    DropdownMenuItem(text = { Text("نسخ رابط الحساب") }, onClick = {
+                        menu = false
+                        clipboard.setText(AnnotatedString("vyro://user/${p.username}")); toast(ctx, "اتنسخ الرابط")
+                    })
+                    if (mine) {
+                        DropdownMenuItem(text = { Text("إعدادات الخصوصية") }, onClick = { menu = false; open(Dest.EditProfile) })
+                        DropdownMenuItem(text = { Text("الإعدادات") }, onClick = { menu = false; open(Dest.Settings) })
+                    } else {
+                        DropdownMenuItem(text = { Text("إبلاغ") }, onClick = { menu = false; reportOpen = true })
+                        DropdownMenuItem(text = { Text("حظر") }, onClick = {
+                            menu = false
+                            scope.launch {
+                                try { Api.insert("blocks", buildJsonObject { put("blocker_id", me); put("blocked_id", userId) }); toast(ctx, "تم الحظر"); back?.invoke() }
+                                catch (e: Exception) { toast(ctx, apiMessage(e)) }
+                            }
+                        })
+                    }
                 }
             }
         }
