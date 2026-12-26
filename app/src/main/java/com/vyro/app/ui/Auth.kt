@@ -25,7 +25,7 @@ import kotlinx.serialization.json.put
 import java.util.Calendar
 
 @Composable
-fun AuthScreen(onDone: () -> Unit) {
+fun AuthScreen(onCancel: (() -> Unit)? = null, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var mode by remember { mutableIntStateOf(0) } // 0 دخول، 1 تسجيل، 2 هاتف
@@ -74,6 +74,7 @@ fun AuthScreen(onDone: () -> Unit) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             Arrangement.Center, Alignment.CenterHorizontally
         ) {
+            if (onCancel != null) Row(Modifier.fillMaxWidth()) { TextButton(onClick = onCancel) { Text("رجوع") } }
             VyroLogo(84.dp)
             Spacer(Modifier.height(8.dp))
             Text("VYRO", fontSize = 40.sp, fontWeight = FontWeight.Black)
