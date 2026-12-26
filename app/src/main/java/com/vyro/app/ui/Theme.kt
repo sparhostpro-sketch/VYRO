@@ -14,11 +14,11 @@ val VNeon = Color(0xFFD946EF)
 val VCyan = Color(0xFF22D3EE)
 val VGold = Color(0xFFFFC857)
 
-val BrandBrush = Brush.linearGradient(listOf(Color(0xFF6D28D9), VPurple, VNeon))
+val BrandBrush = Brush.linearGradient(listOf(Color(0xFF6D28D9), VPurple, VBlue))
 
 private val Dark = darkColorScheme(
     primary = VPurple, secondary = VNeon, tertiary = VCyan,
-    background = Color(0xFF08050F), surface = Color(0xFF130C26), surfaceVariant = Color(0xFF211548),
+    background = Color(0xFF0A0910), surface = Color(0xFF14111F), surfaceVariant = Color(0xFF1F1A33),
     onPrimary = Color.White, onBackground = Color.White, onSurface = Color.White,
     onSurfaceVariant = Color(0xFFB9B3D9), error = Color(0xFFFF5470), outline = Color(0xFF4A3B7A)
 )
