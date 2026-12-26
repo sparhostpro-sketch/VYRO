@@ -80,7 +80,7 @@ data class ClipState(val uri: String, val durationMs: Long, val startMs: Long, v
 )
 
 object Drafts {
-    private fun prefs(ctx: Context) = ctx.getSharedPreferences("vyro_drafts", Context.MODE_PRIVATE)
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("vyro_drafts_${Api.userId}", Context.MODE_PRIVATE)
     fun list(ctx: Context): List<DraftDto> = try { Api.json.decodeFromString(prefs(ctx).getString("d", "[]") ?: "[]") } catch (e: Exception) { emptyList() }
     fun save(ctx: Context, d: DraftDto) {
         val l = list(ctx).filter { it.id != d.id } + d
