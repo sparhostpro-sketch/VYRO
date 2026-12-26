@@ -8,12 +8,14 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 sealed interface Dest {
-    data class UserProfile(val id: String) : Dest
+    data class UserProfile(val id: String, val tab: Int = 0) : Dest
     data class Chat(val peerId: String, val peerName: String) : Dest
-    data class Live(val room: LiveRoom, val host: Boolean) : Dest
+    data class Live(val room: LiveRoom, val host: Boolean, val mic: Boolean = true, val front: Boolean = true) : Dest
     data class Viewer(val posts: List<Post>, val index: Int) : Dest
     data class FollowList(val userId: String, val followers: Boolean) : Dest
     data class Stories(val groups: List<StoryGroup>, val index: Int) : Dest
+    data object Accounts : Dest
+    data object LiveSetup : Dest
     data object Wallet : Dest
     data object Settings : Dest
     data object Notifications : Dest
@@ -28,6 +30,9 @@ object AppState {
     var uploadsOn by mutableStateOf(true)
     var topupInstructions by mutableStateOf("")
     var authError by mutableStateOf<String?>(null)
+    var pendingProfile by mutableStateOf<String?>(null)
+    var unreadNotifs by mutableStateOf(0L)
+    var myFollowers by mutableStateOf(0L)
 
     val isStaff get() = me?.role in listOf("admin", "moderator", "support")
 
@@ -46,5 +51,6 @@ object AppState {
 
     suspend fun loadMe() {
         me = Api.list<Profile>("profiles?select=*&id=eq.${Api.userId}&limit=1").firstOrNull()
+        me?.let { SessionStore.updateInfo(it.id, it.username, it.display_name, it.avatar_url) }
     }
 }
