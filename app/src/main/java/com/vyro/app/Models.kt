@@ -19,7 +19,7 @@ import kotlinx.serialization.json.JsonElement
 )
 
 @Serializable data class Comment(val id: String, val post_id: String, val user_id: String, val body: String, val created_at: String = "", val profiles: ProfileLite? = null)
-@Serializable data class Message(val id: String, val sender_id: String, val receiver_id: String, val body: String = "", val image_url: String? = null, val created_at: String = "")
+@Serializable data class Message(val id: String, val sender_id: String, val receiver_id: String, val body: String = "", val image_url: String? = null, val created_at: String = "", val read_at: String? = null)
 @Serializable data class Gift(val id: Int, val name: String, val emoji: String, val price: Int, val active: Boolean = true)
 @Serializable data class Wallet(val balance: Long = 0, val earnings: Long = 0)
 @Serializable data class LedgerRow(val id: Long, val kind: String, val amount: Long, val bucket: String, val balance_after: Long, val created_at: String = "")
@@ -62,3 +62,9 @@ data class StoryGroup(val userId: String, val user: ProfileLite?, val items: Lis
     val posts_7d: Long = 0, val followers: Long = 0, val following: Long = 0, val followers_7d: Long = 0, val gifts_received: Long = 0,
     val top_posts: List<TopPost> = emptyList(), val engagement_rate: Double = 0.0
 )
+
+@Serializable data class IdOnly(val id: String)
+@Serializable data class UnreadRow(val peer_id: String, val cnt: Long = 0)
+@Serializable data class OnlineRow(val user_id: String, val online: Boolean = false)
+@Serializable data class TagRow(val tag: String, val cnt: Long = 0)
+@Serializable data class SuggestedUser(val id: String, val username: String = "", val display_name: String = "", val avatar_url: String? = null, val verified: Boolean = false, val followers: Long = 0)
