@@ -7,7 +7,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FlipCameraAndroid
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,6 +32,7 @@ import io.livekit.android.LiveKit
 import io.livekit.android.events.RoomEvent
 import io.livekit.android.renderer.TextureViewRenderer
 import io.livekit.android.room.Room
+import io.livekit.android.room.track.LocalVideoTrack
 import io.livekit.android.room.track.Track
 import io.livekit.android.room.track.VideoTrack
 import kotlinx.coroutines.delay
@@ -40,7 +48,7 @@ private fun hasLivePerms(ctx: Context) =
 
 /** عرض البث الحقيقي بصوت وصورة عبر LiveKit. لو الخدمة مش متفعّلة، الغرفة بتفضل شغالة بالتعليقات والهدايا. */
 @Composable
-fun LiveVideoView(liveId: String, host: Boolean, modifier: Modifier = Modifier) {
+fun LiveVideoView(liveId: String, host: Boolean, micOn: Boolean, front: Boolean, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     var granted by remember { mutableStateOf(!host || hasLivePerms(ctx)) }
     var status by remember { mutableStateOf("جاري الاتصال بالبث...") }
@@ -54,6 +62,9 @@ fun LiveVideoView(liveId: String, host: Boolean, modifier: Modifier = Modifier) 
         }
         val lk = remember { LiveKit.create(ctx.applicationContext) }
         var renderer by remember { mutableStateOf<TextureViewRenderer?>(null) }
+        var camTrack by remember { mutableStateOf<LocalVideoTrack?>(null) }
+        var micState by remember { mutableStateOf(micOn) }
+        val scope = rememberCoroutineScope()
         DisposableEffect(lk) {
             onDispose {
                 try { lk.disconnect() } catch (e: Exception) { }
@@ -82,10 +93,13 @@ fun LiveVideoView(liveId: String, host: Boolean, modifier: Modifier = Modifier) 
                 lk.connect(url, token)
                 if (lk.state != Room.State.CONNECTED) throw IllegalStateException("connect_failed")
                 if (host) {
-                    lk.localParticipant.setMicrophoneEnabled(true)
+                    lk.localParticipant.setMicrophoneEnabled(micOn)
                     lk.localParticipant.setCameraEnabled(true)
                     delay(1000)
-                    (lk.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack)?.addRenderer(r)
+                    val cam = lk.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track
+                    (cam as? VideoTrack)?.addRenderer(r)
+                    if (!front) (cam as? LocalVideoTrack)?.switchCamera()
+                    camTrack = cam as? LocalVideoTrack
                 } else {
                     lk.remoteParticipants.values.forEach { p ->
                         (p.getTrackPublication(Track.Source.CAMERA)?.track as? VideoTrack)?.addRenderer(r)
@@ -95,6 +109,13 @@ fun LiveVideoView(liveId: String, host: Boolean, modifier: Modifier = Modifier) 
             } catch (e: Exception) {
                 status = "البث المرئي مش متاح دلوقتي (${apiMessage(e)}). التعليقات والهدايا شغالة."
             }
+        }
+        if (host && status.isEmpty()) Column(Modifier.align(Alignment.CenterEnd).padding(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            IconButton(onClick = { camTrack?.switchCamera() }, Modifier.clip(CircleShape).background(Color(0x66000000))) { Icon(Icons.Filled.FlipCameraAndroid, "قلب الكاميرا", tint = Color.White) }
+            IconButton(onClick = {
+                micState = !micState
+                scope.launch { try { lk.localParticipant.setMicrophoneEnabled(micState) } catch (e: Exception) { } }
+            }, Modifier.clip(CircleShape).background(Color(0x66000000))) { Icon(if (micState) Icons.Filled.Mic else Icons.Filled.MicOff, "المايك", tint = Color.White) }
         }
         if (status.isNotEmpty()) Text(
             status, color = Color.White, textAlign = TextAlign.Center,
