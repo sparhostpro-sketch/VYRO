@@ -36,6 +36,34 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
+class StoryPicker(val launch: () -> Unit, val uploading: Boolean)
+
+@Composable
+fun rememberStoryPicker(onDone: () -> Unit): StoryPicker {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var uploading by remember { mutableStateOf(false) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
+        if (u != null) {
+            persistRead(ctx, u)
+            uploading = true
+            scope.launch {
+                try {
+                    val cr = ctx.contentResolver
+                    val mime = cr.getType(u) ?: "image/jpeg"
+                    val kind = if (mime.startsWith("video")) "video" else "image"
+                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: if (kind == "video") "mp4" else "jpg"
+                    val url = Api.upload(cr, u, mime, ext)
+                    Api.insert("stories", buildJsonObject { put("user_id", Api.userId); put("kind", kind); put("media_url", url) })
+                    toast(ctx, "اتنشرت قصتك لمدة 24 ساعة"); onDone()
+                } catch (e: Exception) { toast(ctx, apiMessage(e)) }
+                uploading = false
+            }
+        }
+    }
+    return StoryPicker({ pick.launch(arrayOf("image/*", "video/*")) }, uploading)
+}
+
 suspend fun loadStories(): List<StoryGroup> {
     val list = Api.list<Story>("stories?select=*,$PROFILE_SEL&order=created_at.asc&limit=200")
     val me = Api.userId
@@ -51,33 +79,17 @@ fun persistRead(ctx: android.content.Context, uri: Uri) {
 fun StoriesRow(open: (Dest) -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var uploading by remember { mutableStateOf(false) }
     var tick by remember { mutableIntStateOf(0) }
     var groups by remember { mutableStateOf<List<StoryGroup>>(emptyList()) }
     LaunchedEffect(tick) { try { groups = loadStories() } catch (e: Exception) { } }
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
-        if (u != null) {
-            persistRead(ctx, u)
-            uploading = true
-            scope.launch {
-                try {
-                    val cr = ctx.contentResolver
-                    val mime = cr.getType(u) ?: "image/jpeg"
-                    val kind = if (mime.startsWith("video")) "video" else "image"
-                    val ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: if (kind == "video") "mp4" else "jpg"
-                    val url = Api.upload(cr, u, mime, ext)
-                    Api.insert("stories", buildJsonObject { put("user_id", Api.userId); put("kind", kind); put("media_url", url) })
-                    toast(ctx, "اتنشرت قصتك لمدة 24 ساعة"); tick++
-                } catch (e: Exception) { toast(ctx, apiMessage(e)) }
-                uploading = false
-            }
-        }
-    }
+    val picker = rememberStoryPicker { tick++ }
+    val uploading = picker.uploading
+    val pick = picker
 
     LazyRow(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(enabled = !uploading) { pick.launch(arrayOf("image/*", "video/*")) }) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clickable(enabled = !uploading) { pick.launch() }) {
                 Box(Modifier.size(62.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
                     if (uploading) CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp) else Icon(Icons.Filled.Add, "قصة", tint = MaterialTheme.colorScheme.primary)
                 }
