@@ -50,6 +50,7 @@ fun SettingsScreen(open: (Dest) -> Unit, back: () -> Unit, onLogout: () -> Unit)
         Item("تعديل البروفايل والخصوصية", "الاسم، الصورة، الحساب الخاص، مين يراسلك") { open(Dest.EditProfile) }
         Item("المحفظة", "الرصيد وطلبات الشحن والسجل") { open(Dest.Wallet) }
         Item("الإشعارات") { open(Dest.Notifications) }
+        Item("الحسابات المضافة", "تبديل وإضافة وإدارة الحسابات") { open(Dest.Accounts) }
         Item("تغيير كلمة السر") { passDialog = true }
         Item("تغيير الإيميل", "هيوصلك رابط تأكيد") { emailDialog = true }
         Item("تسجيل الخروج من باقي الأجهزة", "يفضل جهازك ده بس مسجّل") {
