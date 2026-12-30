@@ -25,7 +25,8 @@ import kotlinx.serialization.json.JsonElement
 @Serializable data class LedgerRow(val id: Long, val kind: String, val amount: Long, val bucket: String, val balance_after: Long, val created_at: String = "")
 @Serializable data class CoinPackage(val id: Int, val name: String, val coins: Int, val price_egp: Double)
 @Serializable data class TopupReq(val id: Long, val coins: Int, val price_egp: Double, val reference: String, val status: String, val created_at: String = "")
-@Serializable data class LiveRoom(val id: String, val host_id: String, val title: String = "", val status: String = "live", val username: String = "", val display_name: String = "", val avatar_url: String? = null, val viewers: Long = 0)
+@Serializable data class LiveRoom(val id: String, val host_id: String, val title: String = "", val status: String = "live", val username: String = "", val display_name: String = "", val avatar_url: String? = null, val viewers: Long = 0,
+    val description: String = "", val category: String = "general", val cover_url: String? = null, val taps: Long = 0, val peak_viewers: Long = 0)
 @Serializable data class LiveComment(val id: String, val live_id: String, val user_id: String, val body: String, val created_at: String = "", val profiles: ProfileLite? = null)
 @Serializable data class GiftLite(val name: String = "", val emoji: String = "🎁")
 @Serializable data class GiftSend(val id: String, val sender_id: String, val receiver_id: String, val price: Int = 0, val created_at: String = "", val gifts: GiftLite? = null, val sender: ProfileLite? = null)
@@ -68,3 +69,8 @@ data class StoryGroup(val userId: String, val user: ProfileLite?, val items: Lis
 @Serializable data class OnlineRow(val user_id: String, val online: Boolean = false)
 @Serializable data class TagRow(val tag: String, val cnt: Long = 0)
 @Serializable data class SuggestedUser(val id: String, val username: String = "", val display_name: String = "", val avatar_url: String? = null, val verified: Boolean = false, val followers: Long = 0)
+
+@Serializable data class LiveStats(
+    val duration_s: Long = 0, val taps: Long = 0, val peak_viewers: Long = 0, val gifts_count: Long = 0,
+    val gifts_value: Long = 0, val comments: Long = 0, val viewers_total: Long = 0
+)
