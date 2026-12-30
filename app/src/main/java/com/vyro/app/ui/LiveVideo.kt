@@ -30,6 +30,7 @@ import com.vyro.app.Api
 import com.vyro.app.LiveService
 import com.vyro.app.apiMessage
 import io.livekit.android.LiveKit
+import io.livekit.android.AudioOptions
 import io.livekit.android.LiveKitOverrides
 import io.livekit.android.audio.AudioSwitchHandler
 import io.livekit.android.events.RoomEvent
@@ -44,7 +45,6 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import org.webrtc.RendererCommon
 
 private fun hasLivePerms(ctx: Context) =
     ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED &&
@@ -75,7 +75,7 @@ fun LiveVideoView(liveId: String, host: Boolean, micOn: Boolean, front: Boolean,
                     AudioDevice.Speakerphone::class.java, AudioDevice.Earpiece::class.java
                 )
             }
-            LiveKit.create(ctx.applicationContext, overrides = LiveKitOverrides(audioHandler = handler))
+            LiveKit.create(ctx.applicationContext, overrides = LiveKitOverrides(audioOptions = AudioOptions(audioHandler = handler)))
         }
         var renderer by remember { mutableStateOf<TextureViewRenderer?>(null) }
         var camTrack by remember { mutableStateOf<LocalVideoTrack?>(null) }
@@ -94,7 +94,6 @@ fun LiveVideoView(liveId: String, host: Boolean, micOn: Boolean, front: Boolean,
             factory = { c ->
                 TextureViewRenderer(c).also { v ->
                     lk.initVideoRenderer(v)
-                    v.setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
                     v.setEnableHardwareScaler(true)
                     renderer = v
                 }
@@ -114,10 +113,6 @@ fun LiveVideoView(liveId: String, host: Boolean, micOn: Boolean, front: Boolean,
                     lk.events.events.collect { ev ->
                         when (ev) {
                             is RoomEvent.TrackSubscribed -> { val t = ev.track; if (t is VideoTrack) t.addRenderer(r) }
-                            is RoomEvent.LocalTrackPublished -> {
-                                val t = ev.publication.track
-                                if (t is VideoTrack) { t.addRenderer(r); camTrack = t as? LocalVideoTrack }
-                            }
                             is RoomEvent.Reconnecting -> status = "الاتصال انقطع، بنحاول نرجّعه..."
                             is RoomEvent.Reconnected -> status = ""
                             is RoomEvent.Disconnected -> status = "انقطع الاتصال بالبث"
@@ -131,8 +126,12 @@ fun LiveVideoView(liveId: String, host: Boolean, micOn: Boolean, front: Boolean,
                     lk.localParticipant.setMicrophoneEnabled(micOn)
                     lk.localParticipant.setCameraEnabled(true)
                     LiveService.start(ctx)
-                    delay(1500)
-                    val cam = lk.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track
+                    var cam: Track? = null
+                    for (i in 1..20) {
+                        delay(300)
+                        cam = lk.localParticipant.getTrackPublication(Track.Source.CAMERA)?.track
+                        if (cam != null) break
+                    }
                     if (cam is VideoTrack) { cam.addRenderer(r); camTrack = cam as? LocalVideoTrack }
                     if (!front) camTrack?.switchCamera()
                     val problems = mutableListOf<String>()
