@@ -22,9 +22,28 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${cfg("SUPABASE_ANON_KEY")}\"")
     }
 
+    val ksFile = System.getenv("KEYSTORE_FILE").orEmpty()
+    val hasKey = ksFile.isNotEmpty() && file(ksFile).exists()
+    signingConfigs {
+        if (hasKey) {
+            create("vyro") {
+                storeFile = file(ksFile)
+                storeType = System.getenv("KEYSTORE_TYPE") ?: "pkcs12"
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
-        debug { isMinifyEnabled = false }
-        release { isMinifyEnabled = false }
+        debug {
+            isMinifyEnabled = false
+            if (hasKey) signingConfig = signingConfigs.getByName("vyro")
+        }
+        release {
+            isMinifyEnabled = false
+            if (hasKey) signingConfig = signingConfigs.getByName("vyro")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
